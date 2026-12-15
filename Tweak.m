@@ -33,7 +33,6 @@ static NSInteger FriendsToday(void) {
     }
     return [Defs() integerForKey:@"fbq.friends"];
 }
-static void BumpFriends(void) { [Defs() setInteger:FriendsToday() + 1 forKey:@"fbq.friends"]; }
 
 #pragma mark - Helpers
 
