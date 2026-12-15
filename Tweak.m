@@ -1,30 +1,28 @@
 // FBQuickTweak v2
-// Chạm nút nổi = bật/tắt tự cuộn | Nhấn giữ = mở menu | Kéo = di chuyển nút
+// Chạm nút nổi = bật/tắt tự cuộn | Nhấn giữ = mở menu (cài đặt, Dump cây view) | Kéo = di chuyển nút
 #import <UIKit/UIKit.h>
 
 static double Rand01(void) { return arc4random_uniform(10000) / 10000.0; }
 
-#pragma mark - Cài đặt
+#pragma mark - Cài đặt (lưu trong NSUserDefaults)
 
 static NSUserDefaults *Defs(void) { return NSUserDefaults.standardUserDefaults; }
-static double CfgMin(void) { return [Defs() doubleForKey:@"fbq.min"]; }
-static double CfgMax(void) { return [Defs() doubleForKey:@"fbq.max"]; }
-static double CfgChance(void) { return [Defs() doubleForKey:@"fbq.chance"]; }
+static double CfgMin(void)    { return [Defs() doubleForKey:@"fbq.min"]; }
+static double CfgMax(void)    { return [Defs() doubleForKey:@"fbq.max"]; }
+static double CfgChance(void) { return [Defs() doubleForKey:@"fbq.chance"]; }   // 0..100 (%)
 static NSInteger CfgLimit(void) { return [Defs() integerForKey:@"fbq.limit"]; }
 
 static NSString *TodayKey(void) {
-    NSDateFormatter *f = [NSDateFormatter new];
-    f.dateFormat = @"yyyyMMdd";
+    NSDateFormatter *f = [NSDateFormatter new]; f.dateFormat = @"yyyyMMdd";
     return [f stringFromDate:NSDate.date];
 }
 static NSInteger LikesToday(void) {
     if (![[Defs() stringForKey:@"fbq.day"] isEqualToString:TodayKey()]) {
-        [Defs() setObject:TodayKey() forKey:@"fbq.day"];
-        [Defs() setInteger:0 forKey:@"fbq.likes"];
+        [Defs() setObject:TodayKey() forKey:@"fbq.day"]; [Defs() setInteger:0 forKey:@"fbq.likes"];
     }
     return [Defs() integerForKey:@"fbq.likes"];
 }
-static void BumpLikes(void) { [Defs() setInteger:LikesToday() + 1 forKey:@"fbq.likes"]; }
+static void BumpLikes(void)  { [Defs() setInteger:LikesToday() + 1 forKey:@"fbq.likes"]; }
 static void ResetLikes(void) { [Defs() setInteger:0 forKey:@"fbq.likes"]; }
 
 #pragma mark - Helpers
@@ -53,8 +51,7 @@ static void CollectViews(UIView *v, NSMutableArray<UIView *> *out) {
 static UIScrollView *BestScrollView(UIWindow *win) {
     NSMutableArray<UIView *> *all = [NSMutableArray array];
     CollectViews(win, all);
-    UIScrollView *best = nil;
-    CGFloat bestArea = 0;
+    UIScrollView *best = nil; CGFloat bestArea = 0;
     for (UIView *v in all) {
         if (![v isKindOfClass:UIScrollView.class]) continue;
         UIScrollView *sv = (UIScrollView *)v;
@@ -68,7 +65,7 @@ static UIScrollView *BestScrollView(UIWindow *win) {
     return best;
 }
 
-#pragma mark - Dump cây view
+#pragma mark - Dump cây view (để tìm đúng nút trong bản Facebook của bạn)
 
 static NSString *Clip(NSString *s) {
     if (!s.length) return @"";
@@ -79,7 +76,7 @@ static NSString *Clip(NSString *s) {
 static void DumpView(UIView *v, int depth, NSMutableString *out, NSUInteger *count, UIView *skip) {
     if (v == skip || v.hidden || v.alpha < 0.01 || *count > 6000 || depth > 60) return;
     (*count)++;
-    CGRect r = UIAccessibilityConvertFrameToScreenCoordinates(v.bounds, v);
+    CGRect r = [v convertRect:v.bounds toView:v.window];
     NSString *pad = [@"" stringByPaddingToLength:(NSUInteger)depth * 2 withString:@" " startingAtIndex:0];
     NSMutableString *line = [NSMutableString stringWithFormat:@"%@%@ [%.0f,%.0f %.0fx%.0f]",
         pad, NSStringFromClass(v.class), r.origin.x, r.origin.y, r.size.width, r.size.height];
@@ -102,8 +99,7 @@ static void DumpView(UIView *v, int depth, NSMutableString *out, NSUInteger *cou
 }
 
 static NSURL *WriteDump(UIView *skip) {
-    UIWindow *w = HostWindow();
-    if (!w) return nil;
+    UIWindow *w = HostWindow(); if (!w) return nil;
     NSMutableString *out = [NSMutableString stringWithFormat:@"FBQuick dump %@\nBundle: %@  v%@\n\n",
         NSDate.date, NSBundle.mainBundle.bundleIdentifier,
         NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]];
@@ -115,15 +111,18 @@ static NSURL *WriteDump(UIView *skip) {
     return [NSURL fileURLWithPath:path];
 }
 
-#pragma mark - Tìm nút Like
+#pragma mark - Nhận diện nút Thích
 
-static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
-    NSString *l = label.lowercaseString;
-    if (!l.length) return NO;
-    if (!([l hasPrefix:@"like"] || [l hasPrefix:@"thích"])) return NO;
-    if ([l hasPrefix:@"liked"] || [l hasPrefix:@"unlike"]) return NO;
+static NSString *Norm(NSString *s) { return [[s precomposedStringWithCanonicalMapping] lowercaseString] ?: @""; }
+
+// Nút Thích của Facebook: id="cell-ufi-like-button", label dạng "Thích, 1.351 cảm xúc"
+static BOOL IsLikeCandidate(NSString *ident, NSString *label, UIAccessibilityTraits traits) {
     if (traits & UIAccessibilityTraitSelected) return NO;
-    return YES;
+    NSString *l = Norm(label);
+    for (NSString *bad in @[@"đã thích", @"bỏ thích", @"liked", @"unlike"])
+        if ([l hasPrefix:Norm(bad)]) return NO;
+    if ([ident isEqualToString:@"cell-ufi-like-button"]) return YES;
+    return [l hasPrefix:Norm(@"thích")] || [l hasPrefix:@"like"];
 }
 
 #pragma mark - Controller
@@ -139,8 +138,7 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 @implementation FBQController
 
 + (instancetype)shared {
-    static FBQController *c;
-    static dispatch_once_t t;
+    static FBQController *c; static dispatch_once_t t;
     dispatch_once(&t, ^{ c = [FBQController new]; });
     return c;
 }
@@ -148,8 +146,7 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 - (void)install {
     [Defs() registerDefaults:@{ @"fbq.min": @4.0, @"fbq.max": @9.0, @"fbq.chance": @35.0, @"fbq.limit": @40 }];
     [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *t) {
-        UIWindow *w = HostWindow();
-        if (!w) return;
+        UIWindow *w = HostWindow(); if (!w) return;
         if (!self.button) [self buildButton];
         if (self.button.superview != w) [w addSubview:self.button];
         [w bringSubviewToFront:self.button];
@@ -176,9 +173,7 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 }
 
 - (void)setRunning:(BOOL)running {
-    _running = running;
-    self.generation++;
-    [self refreshTitle];
+    _running = running; self.generation++; [self refreshTitle];
     if (running) [self scheduleNext];
 }
 
@@ -191,8 +186,7 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 }
 
 - (void)onPan:(UIPanGestureRecognizer *)g {
-    UIView *v = g.view;
-    CGPoint p = [g translationInView:v.superview];
+    UIView *v = g.view; CGPoint p = [g translationInView:v.superview];
     v.center = CGPointMake(v.center.x + p.x, v.center.y + p.y);
     [g setTranslation:CGPointZero inView:v.superview];
 }
@@ -206,15 +200,13 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
                                                         preferredStyle:UIAlertControllerStyleAlert];
     NSArray *fields = @[
         @[@"Chờ tối thiểu (giây)", [NSString stringWithFormat:@"%g", CfgMin()]],
-        @[@"Chờ tối đa (giây)", [NSString stringWithFormat:@"%g", CfgMax()]],
-        @[@"Xác suất Like (%)", [NSString stringWithFormat:@"%g", CfgChance()]],
-        @[@"Giới hạn Like/ngày", [NSString stringWithFormat:@"%ld", (long)CfgLimit()]],
+        @[@"Chờ tối đa (giây)",    [NSString stringWithFormat:@"%g", CfgMax()]],
+        @[@"Xác suất Like (%)",    [NSString stringWithFormat:@"%g", CfgChance()]],
+        @[@"Giới hạn Like/ngày",   [NSString stringWithFormat:@"%ld", (long)CfgLimit()]],
     ];
     for (NSArray *f in fields) {
         [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-            tf.placeholder = f[0];
-            tf.text = f[1];
-            tf.keyboardType = UIKeyboardTypeDecimalPad;
+            tf.placeholder = f[0]; tf.text = f[1]; tf.keyboardType = UIKeyboardTypeDecimalPad;
         }];
     }
     [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
@@ -222,21 +214,17 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
         double mx = MAX(mn + 0.5, a.textFields[1].text.doubleValue);
         double ch = MIN(100.0, MAX(0.0, a.textFields[2].text.doubleValue));
         NSInteger lim = MIN(500, MAX(0, a.textFields[3].text.integerValue));
-        [Defs() setDouble:mn forKey:@"fbq.min"];
-        [Defs() setDouble:mx forKey:@"fbq.max"];
-        [Defs() setDouble:ch forKey:@"fbq.chance"];
-        [Defs() setInteger:lim forKey:@"fbq.limit"];
+        [Defs() setDouble:mn forKey:@"fbq.min"]; [Defs() setDouble:mx forKey:@"fbq.max"];
+        [Defs() setDouble:ch forKey:@"fbq.chance"]; [Defs() setInteger:lim forKey:@"fbq.limit"];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:(self.likeMode ? @"Tắt tự Like" : @"Bật tự Like")
                                           style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        self.likeMode = !self.likeMode;
-        [self refreshTitle];
+        self.likeMode = !self.likeMode; [self refreshTitle];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Dump cây view (gửi cho dev)" style:UIAlertActionStyleDefault
                                         handler:^(UIAlertAction *x) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NSURL *url = WriteDump(self.button);
-            if (!url) return;
+            NSURL *url = WriteDump(self.button); if (!url) return;
             UIActivityViewController *s = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
             [TopVC() presentViewController:s animated:YES completion:nil];
         });
@@ -261,10 +249,8 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 }
 
 - (void)tick {
-    UIWindow *win = HostWindow();
-    if (!win) return;
-    UIScrollView *sv = BestScrollView(win);
-    if (!sv) return;
+    UIWindow *win = HostWindow(); if (!win) return;
+    UIScrollView *sv = BestScrollView(win); if (!sv) return;
     if (sv.isTracking || sv.isDragging || sv.isDecelerating) return;
 
     CGFloat h = sv.bounds.size.height;
@@ -279,53 +265,63 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 
     if (self.likeMode && Rand01() * 100.0 < CfgChance() && LikesToday() < CfgLimit()) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.9 + Rand01()) * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            if (self.running) [self tryLike];
-        });
+                       dispatch_get_main_queue(), ^{ if (self.running) [self tryLike]; });
     }
 }
 
 #pragma mark Like
 
+- (void)toast:(NSString *)text {
+    UIWindow *w = HostWindow(); if (!w) return;
+    UILabel *l = [UILabel new];
+    l.text = text; l.textAlignment = NSTextAlignmentCenter;
+    l.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    l.textColor = UIColor.whiteColor;
+    l.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
+    l.layer.cornerRadius = 10; l.clipsToBounds = YES;
+    CGFloat wd = MIN(w.bounds.size.width - 40, [l sizeThatFits:CGSizeMake(300, 28)].width + 24);
+    l.frame = CGRectMake((w.bounds.size.width - wd) / 2, w.bounds.size.height - 150, wd, 28);
+    [w addSubview:l];
+    [UIView animateWithDuration:0.4 delay:1.6 options:0 animations:^{ l.alpha = 0; }
+                     completion:^(BOOL f) { [l removeFromSuperview]; }];
+}
+
 - (void)tryLike {
-    UIWindow *win = HostWindow();
-    if (!win) return;
+    UIWindow *win = HostWindow(); if (!win) return;
     NSMutableArray<UIView *> *all = [NSMutableArray array];
     CollectViews(win, all);
 
-    CGRect screen = UIScreen.mainScreen.bounds;
-    CGRect zone = CGRectInset(screen, 0, 110);
-    __block NSObject *best = nil;
-    __block CGFloat bestDist = CGFLOAT_MAX;
-
-    void (^consider)(NSObject *, CGRect, NSString *, UIAccessibilityTraits) =
-        ^(NSObject *obj, CGRect r, NSString *label, UIAccessibilityTraits tr) {
-            if (!IsLikeLabel(label, tr)) return;
-            CGPoint c = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
-            if (!CGRectContainsPoint(zone, c)) return;
-            CGFloat dist = fabs(c.y - CGRectGetMidY(screen));
-            if (dist < bestDist) { bestDist = dist; best = obj; }
-        };
-
+    // Toạ độ theo window (UIAccessibilityConvertFrameToScreenCoordinates trả về sai trong Facebook)
+    CGRect zone = UIEdgeInsetsInsetRect(win.bounds, UIEdgeInsetsMake(110, 0, 90, 0));
+    UIView *best = nil; CGFloat bestDist = CGFLOAT_MAX;
     for (UIView *v in all) {
         if (v == self.button) continue;
-        if (v.isAccessibilityElement)
-            consider(v, UIAccessibilityConvertFrameToScreenCoordinates(v.bounds, v),
-                     v.accessibilityLabel, v.accessibilityTraits);
-        for (id e in v.accessibilityElements) {
-            if ([e isKindOfClass:UIView.class]) continue;
-            consider(e, [e accessibilityFrame], [e accessibilityLabel], [e accessibilityTraits]);
-        }
+        if (!(v.isAccessibilityElement || v.accessibilityIdentifier.length)) continue;
+        if (!IsLikeCandidate(v.accessibilityIdentifier, v.accessibilityLabel, v.accessibilityTraits)) continue;
+        CGRect r = [v convertRect:v.bounds toView:win];
+        CGPoint c = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
+        if (!CGRectContainsPoint(zone, c)) continue;
+        CGFloat dist = fabs(c.y - CGRectGetMidY(win.bounds));
+        if (dist < bestDist) { bestDist = dist; best = v; }
     }
-    if (!best) { NSLog(@"[FBQ] không tìm thấy nút Like"); return; }
+    if (!best) { [self toast:@"Không thấy nút Thích"]; return; }
 
+    NSString *before = best.accessibilityLabel;
     BOOL ok = [best accessibilityActivate];
-    if (!ok && [best isKindOfClass:UIControl.class]) {
+    if (!ok && [best isKindOfClass:UIControl.class])
         [(UIControl *)best sendActionsForControlEvents:UIControlEventTouchUpInside];
-        ok = YES;
-    }
-    NSLog(@"[FBQ] like fired=%d on %@", ok, best);
-    if (ok) BumpLikes();
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        BOOL changed = ![before isEqualToString:best.accessibilityLabel ?: @""] ||
+                       (best.accessibilityTraits & UIAccessibilityTraitSelected);
+        if (changed) {
+            BumpLikes();
+            [self toast:[NSString stringWithFormat:@"Đã Like ✓ (%ld/%ld)", (long)LikesToday(), (long)CfgLimit()]];
+        } else {
+            [self toast:@"Đã bấm nhưng chưa đổi trạng thái"];
+        }
+        NSLog(@"[FBQ] like activate=%d changed=%d label=%@", ok, changed, before);
+    });
 }
 
 @end
