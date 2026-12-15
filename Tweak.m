@@ -295,8 +295,8 @@ static BOOL IsLikeLabel(NSString *label, UIAccessibilityTraits traits) {
 
     CGRect screen = UIScreen.mainScreen.bounds;
     CGRect zone = CGRectInset(screen, 0, 110);
-    NSObject *best = nil;
-    CGFloat bestDist = CGFLOAT_MAX;
+    __block NSObject *best = nil;
+    __block CGFloat bestDist = CGFLOAT_MAX;
 
     void (^consider)(NSObject *, CGRect, NSString *, UIAccessibilityTraits) =
         ^(NSObject *obj, CGRect r, NSString *label, UIAccessibilityTraits tr) {
