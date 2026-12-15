@@ -1,0 +1,33 @@
+name: Build FBQuickTweak
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Theos
+        uses: theos/setup-theos@v1
+
+      - name: Build rootless package
+        run: |
+          make clean
+          make package THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: FBQuickTweak-rootless
+          path: packages/*.deb
+          if-no-files-found: error
+          retention-days: 14
