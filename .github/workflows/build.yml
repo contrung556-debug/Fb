@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Theos
-        uses: theos/setup-theos@v1
+        uses: Randomblock1/theos-action@v1
 
       - name: Build rootless package
         run: |
