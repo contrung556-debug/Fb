@@ -1,8 +1,8 @@
 Package: com.contrung.fbquicktweak
-Name: FBQuickTweak
-Version: 2.0.0
+Name: FBQuickName
+Version: 3.0.0
 Architecture: iphoneos-arm
-Description: Floating control for automated Facebook feed scrolling and accessibility-based Like testing.
+Description: Vietnamese name entry and random name panel for Facebook.
 Maintainer: contrung556-debug
 Author: contrung556-debug
 Section: Tweaks
